@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#070b16">
+<title>YouTube VR</title>
+<style>
+:root{--cyan:#35dfff;--blue:#3988ff}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050914;color:#fff;font-family:Arial,sans-serif}
+#world{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 45%,#182b48 0%,#08101f 55%,#02040a 100%)}
+#camera{position:absolute;width:100%;height:100%;object-fit:cover;opacity:.92;transform:scaleX(1)}
+#shade{position:absolute;inset:0;background:linear-gradient(180deg,#02071366,transparent 30%,#02071333)}
+#hands{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#top{position:absolute;top:env(safe-area-inset-top,12px);left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;z-index:4;text-shadow:0 2px 12px #000}
+.brand{font-weight:800;font-size:20px;letter-spacing:-.5px}.brand b{color:#ff3152}
+#status{font-size:11px;color:#c6eaff;background:#07172dbb;border:1px solid #4bdcff55;padding:8px 11px;border-radius:20px}
+#panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,900px);aspect-ratio:16/9;background:#050505;border:1px solid #66dfff99;border-radius:18px;overflow:hidden;box-shadow:0 0 22px #21bfff55,0 25px 80px #000b;z-index:3}
+#yt{width:100%;height:100%;border:0;background:#080808}
+#hint{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#071426cc;border:1px solid #49dfff66;border-radius:22px;padding:9px 15px;font-size:12px;white-space:nowrap;z-index:4}
+#permission{position:absolute;inset:0;display:grid;place-items:center;z-index:10;background:#050914}
+#start{border:1px solid #4bdfff;background:linear-gradient(135deg,#103b64,#09182c);color:white;padding:17px 24px;border-radius:16px;font-size:16px;font-weight:bold;box-shadow:0 0 30px #168bff66}
+#searchbar{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:5;display:flex;width:min(92vw,600px);gap:7px}
+#q{flex:1;min-width:0;border:1px solid #7bcbef66;border-radius:12px;padding:12px;background:#061426dd;color:#fff;font-size:14px;outline:none}
+#go{border:0;border-radius:12px;padding:0 15px;background:#e62143;color:white;font-weight:bold}
+#vr{position:absolute;right:14px;bottom:16px;z-index:6;background:#071426cc;border:1px solid #53dfff77;color:white;border-radius:12px;padding:9px 12px}
+body.vr #panel{width:47vw;left:25%;top:50%;transform:translate(-50%,-50%)}
+body.vr #searchbar{width:45vw;left:25%;top:12px}
+body.vr #top{display:none}
+body.vr #hint{display:none}
+@media(max-width:600px){#panel{width:94vw;border-radius:12px}#searchbar{top:55px}body.vr #panel{width:48vw}}
+</style>
+</head>
+<body>
+<div id="world">
+ <video id="camera" autoplay muted playsinline></video><div id="shade"></div>
+ <canvas id="hands"></canvas>
+ <div id="top"><div class="brand">YouTube <b>VR</b></div><div id="status">Preparando câmera e mãos…</div></div>
+ <div id="searchbar"><input id="q" placeholder="Pesquisar no YouTube"><button id="go">Buscar</button></div>
+ <div id="panel"><iframe id="yt" title="YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+ <div id="hint">Junte o polegar e o indicador para pinçar</div>
+ <button id="vr">VR Box</button>
+</div>
+<div id="permission"><button id="start">INICIAR YOUTUBE VR</button></div>
+<script type="module">
+import {FilesetResolver,HandLandmarker} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const video=document.querySelector('#camera'),canvas=document.querySelector('#hands'),ctx=canvas.getContext('2d');
+const status=document.querySelector('#status'),permission=document.querySelector('#permission');
+let landmarker=null,lastVideoTime=-1,lastPinch=0,pinchDown=false,handX=.5,handY=.5;
+function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+addEventListener('resize',resize);resize();
+document.querySelector('#go').addEventListener('click',search);
+document.querySelector('#q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
+function search(){const q=document.querySelector('#q').value.trim();if(!q)return;window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(q),'_blank','noopener')}
+document.querySelector('#vr').addEventListener('click',()=>document.body.classList.toggle('vr'));
+document.querySelector('#start').addEventListener('click',start);
+async function start(){
+ try{
+  permission.style.display='none';
+  const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+  video.srcObject=stream;await video.play();
+  status.textContent='Câmera ativa • carregando hand tracking';
+  const vision=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  landmarker=await HandLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.55,minHandPresenceConfidence:.55,minTrackingConfidence:.55});
+  status.textContent='Mãos prontas • pinça para clicar';
+  requestAnimationFrame(track);
+ }catch(e){status.textContent='Permita a câmera e abra pelo HTTPS';permission.style.display='grid';}
+}
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function hull(points){
+ const p=[...points].sort((a,b)=>a.x-b.x||a.y-b.y);
+ const cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+ const lo=[],up=[];for(const v of p){while(lo.length>1&&cross(lo.at(-2),lo.at(-1),v)<=0)lo.pop();lo.push(v)}
+ for(let i=p.length-1;i>=0;i--){const v=p[i];while(up.length>1&&cross(up.at(-2),up.at(-1),v)<=0)up.pop();up.push(v)}
+ lo.pop();up.pop();return lo.concat(up);
+}
+function drawHand(lm){
+ const pts=lm.map(p=>({x:(1-p.x)*innerWidth,y:p.y*innerHeight}));
+ const boundary=hull(pts);
+ if(boundary.length<3)return;
+ const cx=boundary.reduce((s,p)=>s+p.x,0)/boundary.length,cy=boundary.reduce((s,p)=>s+p.y,0)/boundary.length;
+ const expanded=boundary.map(p=>({x:cx+(p.x-cx)*1.13,y:cy+(p.y-cy)*1.13}));
+ ctx.beginPath();ctx.moveTo(expanded[0].x,expanded[0].y);
+ for(let i=0;i<expanded.length;i++){const a=expanded[i],b=expanded[(i+1)%expanded.length];ctx.quadraticCurveTo(a.x,a.y,(a.x+b.x)/2,(a.y+b.y)/2)}
+ ctx.closePath();ctx.lineJoin='round';
+ ctx.shadowColor='#22cfff';ctx.shadowBlur=28;ctx.strokeStyle='#28cfff';ctx.lineWidth=8;ctx.stroke();
+ ctx.shadowBlur=12;ctx.strokeStyle='#a8f5ff';ctx.lineWidth=2.6;ctx.stroke();
+}
+function pinchAction(x,y){
+ const px=x*innerWidth,py=y*innerHeight;
+ const panel=document.querySelector('#panel').getBoundingClientRect();
+ if(px>panel.left&&px<panel.right&&py>panel.top&&py<panel.bottom){
+  document.querySelector('#hint').textContent='Pinça reconhecida • use os controles do player';
+ }else if(py<105&&px>innerWidth*.5-300&&px<innerWidth*.5+300){
+  document.querySelector('#q').focus();
+ }else{
+  document.querySelector('#hint').textContent='Pinça reconhecida';
+ }
+}
+function track(){
+ if(!landmarker)return;
+ if(video.currentTime!==lastVideoTime){
+  lastVideoTime=video.currentTime;ctx.clearRect(0,0,innerWidth,innerHeight);
+  const result=landmarker.detectForVideo(video,performance.now());
+  let detected=false;
+  for(const lm of result.landmarks||[]){
+   detected=true;drawHand(lm);
+   const thumb=lm[4],index=lm[8],d=distance(thumb,index);
+   handX=(thumb.x+index.x)/2;handY=(thumb.y+index.y)/2;
+   const now=d<.055;
+   if(now&&!pinchDown&&performance.now()-lastPinch>450){lastPinch=performance.now();pinchAction(handX,handY)}
+   pinchDown=now;
+  }
+  if(!detected)pinchDown=false;
+ }
+ requestAnimationFrame(track);
+}
+</script>
+</body>
+</html>

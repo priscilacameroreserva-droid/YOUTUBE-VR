@@ -16,7 +16,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050914;col
 #top{position:absolute;top:env(safe-area-inset-top,12px);left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;z-index:4;text-shadow:0 2px 12px #000}
 .brand{font-weight:800;font-size:20px;letter-spacing:-.5px}.brand b{color:#ff3152}
 #status{font-size:11px;color:#c6eaff;background:#07172dbb;border:1px solid #4bdcff55;padding:8px 11px;border-radius:20px}
-#panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,900px);aspect-ratio:16/9;background:#050505;border:1px solid #66dfff99;border-radius:18px;overflow:hidden;box-shadow:0 0 22px #21bfff55,0 25px 80px #000b;z-index:3}
+#panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,900px);aspect-ratio:16/9;background:#050505;border:10px solid #182a3c;border-top-color:#42627c;border-left-color:#304b63;border-radius:22px;overflow:hidden;box-shadow:inset 0 0 0 2px #83eaff,0 0 28px #21bfff88,0 18px 0 #07111d,0 32px 85px #000d;z-index:3;touch-action:none;will-change:left,top,width}
 #yt{width:100%;height:100%;border:0;background:#080808}
 #hint{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#071426cc;border:1px solid #49dfff66;border-radius:22px;padding:9px 15px;font-size:12px;white-space:nowrap;z-index:4}
 #permission{position:absolute;inset:0;display:grid;place-items:center;z-index:10;background:#050914}
@@ -47,12 +47,12 @@ body.vr #hint{display:none}
 import {FilesetResolver,HandLandmarker} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const video=document.querySelector('#camera'),canvas=document.querySelector('#hands'),ctx=canvas.getContext('2d');
 const status=document.querySelector('#status'),permission=document.querySelector('#permission');
-let landmarker=null,lastVideoTime=-1,lastPinch=0,pinchDown=false,handX=.5,handY=.5;
+let landmarker=null,lastVideoTime=-1,lastPinch=0,pinchDown=false,handX=.5,handY=.5,dragging=false,grabDX=0,grabDY=0,grabZ=0,baseWidth=0;
 function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
 addEventListener('resize',resize);resize();
 document.querySelector('#go').addEventListener('click',search);
 document.querySelector('#q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
-function search(){const q=document.querySelector('#q').value.trim();if(!q)return;window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(q),'_blank','noopener')}
+function search(){const q=document.querySelector('#q').value.trim();if(!q)return;document.querySelector('#yt').src='https://www.youtube.com/embed?listType=search&list='+encodeURIComponent(q);document.querySelector('#hint').textContent='Resultados do YouTube • escolha um vídeo';}
 document.querySelector('#vr').addEventListener('click',()=>document.body.classList.toggle('vr'));
 document.querySelector('#start').addEventListener('click',start);
 async function start(){
@@ -87,17 +87,26 @@ function drawHand(lm){
  ctx.shadowColor='#22cfff';ctx.shadowBlur=28;ctx.strokeStyle='#28cfff';ctx.lineWidth=8;ctx.stroke();
  ctx.shadowBlur=12;ctx.strokeStyle='#a8f5ff';ctx.lineWidth=2.6;ctx.stroke();
 }
-function pinchAction(x,y){
- const px=x*innerWidth,py=y*innerHeight;
- const panel=document.querySelector('#panel').getBoundingClientRect();
- if(px>panel.left&&px<panel.right&&py>panel.top&&py<panel.bottom){
-  document.querySelector('#hint').textContent='Pinça reconhecida • use os controles do player';
- }else if(py<105&&px>innerWidth*.5-300&&px<innerWidth*.5+300){
-  document.querySelector('#q').focus();
- }else{
-  document.querySelector('#hint').textContent='Pinça reconhecida';
- }
+function pinchStart(x,y,z){
+ const px=(1-x)*innerWidth,py=y*innerHeight;
+ const panel=document.querySelector('#panel'),r=panel.getBoundingClientRect();
+ if(px>=r.left-25&&px<=r.right+25&&py>=r.top-25&&py<=r.bottom+25){
+  dragging=true;grabDX=px-r.left;grabDY=py-r.top;grabZ=z;baseWidth=r.width;
+  document.querySelector('#hint').textContent='Janela presa • mova a mão e solte a pinça';
+ }else if(py<115&&px>innerWidth*.5-300&&px<innerWidth*.5+300){document.querySelector('#q').focus();}
 }
+function pinchMove(x,y,z){
+ if(!dragging)return;
+ const px=(1-x)*innerWidth,py=y*innerHeight,panel=document.querySelector('#panel');
+ const w=panel.getBoundingClientRect().width;
+ const left=Math.max(8,Math.min(innerWidth-w-8,px-grabDX));
+ const top=Math.max(70,Math.min(innerHeight-90-(w*9/16),py-grabDY));
+ panel.style.left=(left+w/2)+'px';panel.style.top=(top+(w*9/16)/2)+'px';
+ const depth=Math.max(-.18,Math.min(.18,(grabZ-z)*1.7));
+ const newW=Math.max(innerWidth*.42,Math.min(innerWidth*.92,baseWidth*(1+depth)));
+ panel.style.width=newW+'px';
+}
+function pinchEnd(){if(dragging){dragging=false;document.querySelector('#hint').textContent='Janela solta no lugar • pinça novamente para mover';}}
 function track(){
  if(!landmarker)return;
  if(video.currentTime!==lastVideoTime){
@@ -109,7 +118,9 @@ function track(){
    const thumb=lm[4],index=lm[8],d=distance(thumb,index);
    handX=(thumb.x+index.x)/2;handY=(thumb.y+index.y)/2;
    const now=d<.055;
-   if(now&&!pinchDown&&performance.now()-lastPinch>450){lastPinch=performance.now();pinchAction(handX,handY)}
+   if(now&&!pinchDown&&performance.now()-lastPinch>250){lastPinch=performance.now();pinchStart(handX,handY,lm[0].z)}
+   if(now&&pinchDown)pinchMove(handX,handY,lm[0].z);
+   if(!now&&pinchDown)pinchEnd();
    pinchDown=now;
   }
   if(!detected)pinchDown=false;

@@ -48,6 +48,16 @@ import {FilesetResolver,HandLandmarker} from 'https://cdn.jsdelivr.net/npm/@medi
 const video=document.querySelector('#camera'),canvas=document.querySelector('#hands'),ctx=canvas.getContext('2d');
 const status=document.querySelector('#status'),permission=document.querySelector('#permission');
 let landmarker=null,lastVideoTime=-1,lastPinch=0,pinchDown=false,handX=.5,handY=.5,dragging=false,grabDX=0,grabDY=0,grabZ=0,baseWidth=0;
+let lastGamma=null,lastBeta=null;
+window.addEventListener('deviceorientation',e=>{
+ if(!document.body.classList.contains('vr')||e.gamma===null||e.beta===null)return;
+ if(lastGamma===null){lastGamma=e.gamma;lastBeta=e.beta;return;}
+ const dg=e.gamma-lastGamma,db=e.beta-lastBeta;lastGamma=e.gamma;lastBeta=e.beta;
+ const p=document.querySelector('#panel'),r=p.getBoundingClientRect();
+ const left=Math.max(8,Math.min(innerWidth-r.width-8,r.left-dg*5));
+ const top=Math.max(65,Math.min(innerHeight-r.height-70,r.top+db*3));
+ p.style.left=(left+r.width/2)+'px';p.style.top=(top+r.height/2)+'px';
+});
 function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
 addEventListener('resize',resize);resize();
 document.querySelector('#go').addEventListener('click',search);
